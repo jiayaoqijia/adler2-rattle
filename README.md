@@ -67,6 +67,13 @@ assert!(sum.checksum() == 0x11e6_0398);
 
 Adler-32 finds accidents, not attacks: anyone can make two texts with the same checksum.
 
+**Related work.** Rattle's own repository already has a proved Adler-32 of a slice, for its [zlib
+example](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/examples/zlib). It is
+[derived from the same crate](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/third_party/adler2),
+and has a second version in AVX-512 machine code. If that one function is all you need, take it from there. This
+repository was written without it, and has the crate's whole interface: checksums in pieces, from a reader and as a
+`Hasher`.
+
 ## Features
 
 - **Proved from the RFC's definition**, for slices of every length, for pieces and for readers.
@@ -326,7 +333,8 @@ Rattle program always needs a processor with AVX2, and Rust's default is any x86
 | 1 MiB | **82 µs** | 126 µs | 201 µs |
 
 These are the best of seven runs on a shared cloud machine (Intel Xeon at 2.2 GHz), so small differences mean little.
-For 1 MiB it's 12.7 GB/s here, and 8.3 in Rust with AVX2. `bazel run //bench` and `cargo run --release` in `bench/rust`
+For 1 MiB it's 12.7 GB/s here, and 8.3 in Rust with AVX2. Rattle's own function gives 16.5 on the same machine without
+its AVX-512 version, and is about 1.3 times as fast as this one from 1 KiB on. `bazel run //bench` and `cargo run --release` in `bench/rust`
 time the same source. For AVX2 in Rust, set `RUSTFLAGS="-C target-feature=+avx2"`.
 
 ## FAQ

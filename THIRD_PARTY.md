@@ -16,6 +16,11 @@ Copyright (C) Jonas Schievink, under the [0BSD](licenses/adler2/LICENSE-0BSD), [
 
 `tests/oracle` and `bench/rust` depend on the crate, and `cargo` downloads it. No copy of it is in this repository.
 
+## Rattle's own Adler-32
+
+Rattle's repository has [one too](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/third_party/adler2).
+Nothing here comes from it.
+
 ## The definition
 
 `adler2/specs/Lib.antt` follows sections 2.2 and 9 of [RFC 1950](https://www.rfc-editor.org/rfc/rfc1950), by P. Deutsch
