@@ -1,0 +1,311 @@
+-- Copyright 2026 The adler2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The sums over lists, and what a step does to eight lanes.
+
+from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.adler2.specs use placed, steps, total, weighted
+from Rattle.adler2.specs.Lemmas use length_both, reduced, steps-is, total-append, weighted-append
+from RattleIntegers.Integer use modulo, pos
+from native.Bits use mul-two-pow-bit_or
+from native.List use drop, get_elem?, get_or, length, replicate, take, take-append-drop, take-take
+from native.Nat use le_trans, mul-le-mul, mul-le-mul_left
+from std.List use List, [], map, zip_with, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Each number, times `scale`, is at most this.
+abbrev pub AtMost : (scale most : ℕ) → List ℕ → Type 0
+AtMost _ _ [] = Unit
+AtMost scale most (x ∷ rest) = (scale * x ≤ most) × AtMost scale most rest
+
+-- ---- Eight lanes
+
+abbrev pub plus : List ℕ → List ℕ → List ℕ
+plus [] _ = []
+plus (_ ∷ _) [] = []
+plus (x ∷ xs) (y ∷ ys) = (x + y) ∷ plus xs ys
+
+pub length-plus : (xs ys : List ℕ) → length xs ≡ length ys → length (plus xs ys) ≡ length xs
+length-plus [] _ _ = refl
+length-plus (_ ∷ _) [] clash = absurd (omega only clash)
+length-plus (_ ∷ xs) (_ ∷ ys) same = omega (length-plus xs ys (omega only same))
+
+pub total-plus : (xs ys : List ℕ)
+    → length xs ≡ length ys
+    → total (plus xs ys) ≡ total xs + total ys
+total-plus [] [] _ = refl
+total-plus [] (_ ∷ _) clash = absurd (omega only clash)
+total-plus (_ ∷ _) [] clash = absurd (omega only clash)
+total-plus (x ∷ xs) (y ∷ ys) same = omega (total-plus xs ys (omega only same))
+
+pub placed-plus : (place : ℕ) (xs ys : List ℕ)
+    → length xs ≡ length ys
+    → placed place (plus xs ys) ≡ placed place xs + placed place ys
+placed-plus _ [] [] _ = refl
+placed-plus _ [] (_ ∷ _) clash = absurd (omega only clash)
+placed-plus _ (_ ∷ _) [] clash = absurd (omega only clash)
+placed-plus place (x ∷ xs) (y ∷ ys) same = omega (placed-plus (place + 1) xs ys (omega only same))
+
+-- A byte counts from its place to the end in one sum, and from the start to its place in the other.
+pub both_ways : (place : ℕ) (xs : List ℕ)
+    → weighted xs + placed place xs ≡ (place + length xs) * total xs
+both_ways _ [] = omega
+both_ways place (x ∷ xs) = omega (both_ways (place + 1) xs)
+
+pub eight_ways : (xs : List ℕ) → length xs ≡ 8 → weighted xs + placed 0 xs ≡ 8 * total xs
+eight_ways xs eight = both_ways 0 xs ∙ ap (λ n. (0 + n) * total xs) eight ∙ omega
+
+pub most-plus : (scale p q : ℕ) (xs ys : List ℕ)
+    → AtMost scale p xs
+    → AtMost scale q ys
+    → AtMost scale (p + q) (plus xs ys)
+most-plus _ _ _ [] _ _ _ = tt
+most-plus _ _ _ (_ ∷ _) [] _ _ = tt
+most-plus scale p q (x ∷ xs) (y ∷ ys) (low, lows) (high, highs) =
+    (omega only (low, high), most-plus scale p q xs ys lows highs)
+
+pub most-weaker : (scale more p q : ℕ) (xs : List ℕ)
+    → more * p ≤ q
+    → AtMost scale p xs
+    → AtMost (more * scale) q xs
+most-weaker _ _ _ _ [] _ _ = tt
+most-weaker scale more p q (x ∷ xs) enough (low, lows) =
+    (scaled, most-weaker scale more p q xs enough lows)
+  where
+    scaled : more * scale * x ≤ q
+    scaled = le_trans (omega only (mul-le-mul_left more low)) enough
+
+-- ---- The instructions
+
+pub wrapped-is : (scale p q : ℕ) (xs ys : List ℕ)
+    → p + q < scale * 2 ^ 32
+    → AtMost scale p xs
+    → AtMost scale q ys
+    → zip_with (λ x y. (x + y) % 2 ^ 32) xs ys ≡ plus xs ys
+unfolding zip_with
+wrapped-is _ _ _ [] _ _ _ _ = refl
+wrapped-is _ _ _ (_ ∷ _) [] _ _ _ = refl
+wrapped-is scale p q (x ∷ xs) (y ∷ ys) small (low, lows) (high, highs) =
+    λ j. whole j ∷ wrapped-is scale p q xs ys small lows highs j
+  where
+    fits : x + y < 2 ^ 32
+    fits =
+        let cases : (2 ^ 32 ≤ x + y) ⊎ (x + y < 2 ^ 32) = omega in
+        elim cases [
+          inl big ↦ absurd (omega only (small, low, high, mul-le-mul_left scale big))
+          | inr below ↦ below ]
+    whole : (x + y) % 2 ^ 32 ≡ x + y
+    whole = omega only fits
+
+pub cast-is : (xs : List ℕ) → AtMost 1 255 xs → map (λ x. modulo (pos x) (2 ^ 32)) xs ≡ xs
+cast-is [] _ = refl
+cast-is (x ∷ xs) (low, lows) = λ j. whole j ∷ cast-is xs lows j
+  where
+    whole : x % 2 ^ 32 ≡ x
+    whole = omega only low
+
+pub bytes-are : (xs : List ℕ)
+    → ((i : ℕ) → i < length xs → get_or xs i 0 < 256)
+    → AtMost 1 255 xs
+bytes-are [] _ = tt
+bytes-are (x ∷ xs) each =
+    (omega only (each 0 omega), bytes-are xs (λ i below. each (suc i) (omega only below)))
+
+pub items-are : (xs : List ℕ)
+    → ((i x : ℕ) → get_elem? xs i ≡ some x → x < 256)
+    → AtMost 1 255 xs
+items-are [] _ = tt
+items-are (x ∷ xs) each =
+    (omega only (each 0 x refl), items-are xs (λ i y there. each (suc i) y there))
+
+-- ---- What the loop keeps
+
+-- `done` bytes are in the lanes.
+abbrev pub Kept : (bytes rest ones twos : List ℕ) → Type 0
+Kept bytes rest ones twos =
+    (done : ℕ)
+    × (done + length rest ≡ length bytes)
+    × (length ones ≡ 8)
+    × (length twos ≡ 8)
+    × AtMost 8 (255 * done) ones
+    × AtMost 128 (255 * (done * (done + 8))) twos
+    × (placed 0 ones ≤ 8 * total twos)
+    × (total bytes ≡ total ones + total rest)
+    × (weighted bytes + placed 0 ones ≡ 8 * total twos + length rest * total ones + weighted rest)
+
+pub fits-twos : (done : ℕ) → done + 8 ≤ 44416
+    → 255 * (done * (done + 8)) + 16 * (255 * (done + 8)) < 128 * 2 ^ 32
+fits-twos done small = omega (mul-le-mul_left (done + 8) (widen small), mul-le-mul_left 44424 small)
+  where
+    widen : done + 8 ≤ 44416 → done + 16 ≤ 44424
+    widen it = omega only it
+
+pub turn : (bytes next ones twos group : List ℕ)
+    → length group ≡ 8
+    → AtMost 1 255 group
+    → Kept bytes (group ++ next) ones twos
+    → Kept bytes next (plus ones group) (plus twos (plus ones group))
+turn bytes next ones twos group eight bounded
+  (done, all, ones-eight, twos-eight, ones-most, twos-most, _, first, second) =
+    (done + 8,
+      omega only (all, both, eight),
+      ones-long,
+      length-plus twos (plus ones group) (twos-eight ∙ sym ones-long) ∙ twos-eight,
+      ones-new,
+      subst (λ most. AtMost 128 most (plus twos (plus ones group))) omega
+        (most-plus 128 (255 * (done * (done + 8))) (16 * (255 * (done + 8))) twos (plus ones group)
+          twos-most (most-weaker 8 16 (255 * (done + 8)) (16 * (255 * (done + 8))) (plus ones group) omega ones-new)),
+      omega only (ways, twos-total, ones-long),
+      omega only (first, ones-total, total-append group next),
+      omega only (second, longer, scaled, ones-total, twos-total, weighted-append group next,
+        placed-plus 0 ones group (ones-eight ∙ sym eight), eight_ways group eight))
+  where
+    both : length (group ++ next) ≡ length group + length next
+    both = length_both group next
+    ones-long : length (plus ones group) ≡ 8
+    ones-long = length-plus ones group (ones-eight ∙ sym eight) ∙ ones-eight
+    ones-total : total (plus ones group) ≡ total ones + total group
+    ones-total = total-plus ones group (ones-eight ∙ sym eight)
+    twos-total : total (plus twos (plus ones group)) ≡ total twos + total (plus ones group)
+    twos-total = total-plus twos (plus ones group) (twos-eight ∙ sym ones-long)
+    ways : weighted (plus ones group) + placed 0 (plus ones group) ≡ 8 * total (plus ones group)
+    ways = eight_ways (plus ones group) ones-long
+    longer : length (group ++ next) * total ones ≡ (8 + length next) * total ones
+    longer = ap (λ n. n * total ones) (both ∙ ap (λ n. n + length next) eight)
+    scaled : length next * total (plus ones group) ≡ length next * (total ones + total group)
+    scaled = ap (λ n. length next * n) ones-total
+    ones-new : AtMost 8 (255 * (done + 8)) (plus ones group)
+    ones-new = subst (λ most. AtMost 8 most (plus ones group)) omega
+        (most-plus 8 (255 * done) 2040 ones group ones-most (most-weaker 1 8 255 2040 group omega bounded))
+
+nothing-most : (scale most : ℕ) → AtMost scale most (replicate 8 0)
+unfolding replicate
+nothing-most scale most = go 8
+  where
+    go : (n : ℕ) → AtMost scale most (replicate n 0)
+    go zero = tt
+    go (suc n) = (omega, go n)
+
+pub start : (bytes ones twos : List ℕ)
+    → ones ≡ replicate 8 0
+    → twos ≡ replicate 8 0
+    → Kept bytes bytes ones twos
+unfolding replicate
+start bytes ones twos no-ones no-twos =
+    rw (no-ones, no-twos) (0, omega, refl, refl, nothing-most 8 0, nothing-most 128 0, omega, omega, omega)
+
+pub step : (bytes rest ones twos next group wide more-ones more-twos : List ℕ)
+    → length bytes ≤ 44416
+    → 8 ≤ length rest
+    → group ++ next ≡ rest
+    → length group ≡ 8
+    → AtMost 1 255 group
+    → wide ≡ map (λ x. modulo (pos x) (2 ^ 32)) group
+    → more-ones ≡ zip_with (λ x y. (x + y) % 2 ^ 32) ones wide
+    → more-twos ≡ zip_with (λ x y. (x + y) % 2 ^ 32) twos more-ones
+    → Kept bytes rest ones twos
+    → Kept bytes next more-ones more-twos
+step bytes rest ones twos next group wide more-ones more-twos short enough joined eight bounded
+  wide-is ones-is twos-is kept =
+    rw (twos-are, ones-are) (turn bytes next ones twos group eight bounded (rw (joined) kept))
+  where
+    small : kept.0 + 8 ≤ 44416
+    small = omega only (short, enough, kept.1)
+    ones-are : more-ones ≡ plus ones group
+    ones-are = ones-is ∙ ap (zip_with (λ x y. (x + y) % 2 ^ 32) ones) (wide-is ∙ cast-is group bounded)
+        ∙ wrapped-is 8 (255 * kept.0) 2040 ones group (omega only small) kept.4
+            (most-weaker 1 8 255 2040 group omega bounded)
+    ones-most : AtMost 8 (255 * (kept.0 + 8)) (plus ones group)
+    ones-most = subst (λ most. AtMost 8 most (plus ones group)) omega
+        (most-plus 8 (255 * kept.0) 2040 ones group kept.4 (most-weaker 1 8 255 2040 group omega bounded))
+    twos-are : more-twos ≡ plus twos (plus ones group)
+    twos-are = twos-is ∙ ap (zip_with (λ x y. (x + y) % 2 ^ 32) twos) ones-are
+        ∙ wrapped-is 128 (255 * (kept.0 * (kept.0 + 8))) (16 * (255 * (kept.0 + 8))) twos (plus ones group)
+            (fits-twos kept.0 small) kept.5
+            (most-weaker 8 16 (255 * (kept.0 + 8)) (16 * (255 * (kept.0 + 8))) (plus ones group) omega ones-most)
+
+pub halves : (xs : List ℕ) → take 8 (take 8 xs) ++ drop 8 xs ≡ xs
+halves xs = ap (λ it. it ++ drop 8 xs) (take-take 8 8 xs) ∙ take-append-drop 8 xs
+
+-- ---- Bounds
+
+pub total-most : (xs : List ℕ) → AtMost 1 255 xs → total xs ≤ 255 * length xs
+total-most [] _ = omega
+total-most (x ∷ xs) (low, lows) = omega (low, total-most xs lows)
+
+pub weighted-most : (xs : List ℕ)
+    → AtMost 1 255 xs
+    → weighted xs ≤ 255 * (length xs * length xs)
+weighted-most [] _ = omega
+weighted-most (x ∷ xs) (low, lows) = omega (first, weighted-most xs lows)
+  where
+    first : (length xs + 1) * x ≤ (length xs + 1) * 255
+    first = mul-le-mul_left (length xs + 1) (omega only low)
+
+-- No sum over a chunk comes near 2 ^ 64.
+pub chunk-most : (a : ℕ) (bytes : List ℕ)
+    → a < 65536
+    → length bytes ≤ 44416
+    → AtMost 1 255 bytes
+    → (total bytes ≤ 2 ^ 40) × (weighted bytes ≤ 2 ^ 40) × (length bytes * a ≤ 2 ^ 40)
+chunk-most a bytes small short bounded =
+    (omega only (total-most bytes bounded, short), omega only (weighted-most bytes bounded, square),
+      le_trans product omega)
+  where
+    square : length bytes * length bytes ≤ 44416 * 44416
+    square = mul-le-mul short short
+    product : length bytes * a ≤ 44416 * 65535
+    product = mul-le-mul {m₁ = a} {m₂ = 65535} short (omega only small)
+
+-- ---- Chunk after chunk
+
+pub after-chunk : (s1 s2 : ℕ) (part others rest : List ℕ)
+    → part ++ others ≡ rest
+    → (((s1 + total part) % 65521 + total others) % 65521 ≡ (s1 + total rest) % 65521)
+      × (((s2 + length part * s1 + weighted part) % 65521 + length others * ((s1 + total part) % 65521)
+          + weighted others) % 65521
+        ≡ (s2 + length rest * s1 + weighted rest) % 65521)
+after-chunk s1 s2 part others rest joined = (first, second)
+  where
+    all : total rest ≡ total part + total others
+    all = ap total (sym joined) ∙ total-append part others
+    counted : weighted rest ≡ weighted part + length others * total part + weighted others
+    counted = ap weighted (sym joined) ∙ weighted-append part others
+    size : length rest * s1 ≡ (length part + length others) * s1
+    size = ap (λ it. length it * s1) (sym joined) ∙ ap (λ n. n * s1) (length_both part others)
+    first : ((s1 + total part) % 65521 + total others) % 65521 ≡ (s1 + total rest) % 65521
+    first = omega only all
+    second :
+        ((s2 + length part * s1 + weighted part) % 65521 + length others * ((s1 + total part) % 65521)
+          + weighted others) % 65521
+        ≡ (s2 + length rest * s1 + weighted rest) % 65521
+    second = omega only (counted, size, reduced (length others) (s1 + total part))
+
+pub empty : (xs : List ℕ) → length xs ≤ 0 → xs ≡ []
+empty [] _ = refl
+empty (_ ∷ _) clash = absurd (omega only clash)
+
+pub finished : (a b s1 s2 : ℕ) (bytes rest : List ℕ)
+    → a < 65521
+    → b < 65521
+    → s1 < 65521
+    → s2 < 65521
+    → rest ≡ []
+    → (s1 + total rest) % 65521 ≡ (a + total bytes) % 65521
+    → (s2 + length rest * s1 + weighted rest) % 65521 ≡ (b + length bytes * a + weighted bytes) % 65521
+    → (s1, s2) ≡ steps a b bytes
+finished a b s1 s2 bytes rest small-a small-b small-1 small-2 none first second =
+    (λ j. (one j, two j)) ∙ sym (steps-is a b bytes small-a small-b)
+  where
+    one : s1 ≡ (a + total bytes) % 65521
+    one = omega only (small-1, ap total none, first)
+    two : s2 ≡ (b + length bytes * a + weighted bytes) % 65521
+    two = omega only (small-2, ap weighted none, ap (λ it. length it * s1) none, second)
+
+pub glued : (a b : ℕ) → a < 2 ^ 16 → b < 2 ^ 16 → bit_or (b * 2 ^ 16 % 2 ^ 32) a ≡ b * 65536 + a
+glued a b small-a small-b = ap (λ it. bit_or it a) whole ∙ mul-two-pow-bit_or 16 b a small-a
+  where
+    whole : b * 2 ^ 16 % 2 ^ 32 ≡ b * 2 ^ 16
+    whole = omega only small-b

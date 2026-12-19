@@ -1,0 +1,26 @@
+// Copyright 2026 The adler2-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Computes checksums, and proves something about a function that does.
+
+use adler2::{adler32_slice, Adler32};
+
+ghost { from Rattle.adler2.specs use adler32 as checksum_of };
+
+/// The checksum of a message that comes in two parts. The contract says that the cut makes no difference.
+#[total]
+pub fn of_parts(head: &[u8], body: &[u8]) -> u32
+    ensures { result ≡ checksum_of (head.now ++ body.now) }
+{
+    let mut sum = Adler32::new();
+    sum.write_slice(head);
+    sum.write_slice(body);
+    sum.checksum()
+}
+
+#[unconfined]
+fn main() {
+    assert!(adler32_slice(b"Wikipedia") == 0x11e6_0398);
+    assert!(of_parts(b"Wiki", b"pedia") == 0x11e6_0398);
+    println!("the checksum of \"Wikipedia\" is {:08x}", of_parts(b"Wiki", b"pedia"));
+}

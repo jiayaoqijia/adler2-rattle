@@ -1,0 +1,155 @@
+-- Copyright 2026 The adler2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers to the goals that the default tactic leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Examples
+pub mod Lanes
+
+from Prim.Native.Nat use ◌%◌, ◌*◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.adler2.crate.needs use
+    adler32-loop-count-init-goal, adler32-loop-count-preserved-goal,
+    impl-Adler32-checksum-returns-goal, impl-Adler32-write_slice-cast-a-3-goal,
+    impl-Adler32-write_slice-cast-b-goal, sums-advance-loop-rest-preserved-goal,
+    sums-advance-returns-goal, sums-chunk-overflow_add-first-2-goal,
+    sums-chunk-overflow_add-first-goal, sums-chunk-overflow_add-second-2-goal,
+    sums-chunk-overflow_add-second-3-goal, sums-groups-loop-rest-init-goal,
+    sums-groups-loop-rest-preserved-goal, sums-groups-overflow_sub-result-goal,
+    sums-groups-returns-clause-second-goal
+from Rattle.adler2.crate.proofs.Lanes use
+    after-chunk, bytes-are, chunk-most, empty, finished, glued, halves, items-are, start, step
+from Rattle.adler2.specs.Lemmas use adler32-append, steps-small
+from Rattle.adler2.specs use update
+from native.Nat use mul-le-mul_right
+from native.List use length, take-append-drop
+from Rattle.std.contracts use string-String-read-Hidden
+from Rattle.std.specs.System.Io.Streams use no_step, one_more
+from std.List use [], ◌++◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto)
+
+-- ---- A group of eight bytes
+
+pub sums-groups-loop-rest-init {𝓁} : sums-groups-loop-rest-init-goal {𝓁}
+sums-groups-loop-rest-init known =
+    start known.args.bytes.now known.splat-ones.result known.splat-twos.result
+      known.splat-ones.ensures.value known.splat-twos.ensures.value
+
+pub sums-groups-loop-rest-preserved {𝓁} : sums-groups-loop-rest-preserved-goal {𝓁}
+sums-groups-loop-rest-preserved known =
+    step known.args.bytes.now known.loop-rest.rest.now known.loop-rest.ones known.loop-rest.twos
+      known.split_at-group.result.1.now known.from_slice.result known.cast.result
+      known.borrow-add_assign.new known.borrow-add_assign-2.new
+      known.requires
+      (omega (known.loop-rest-test.is, known.len.ensures.value))
+      (rw (known.from_slice.ensures.value, known.split_at-group.ensures.front, known.split_at-group.ensures.rest)
+        (halves known.loop-rest.rest.now))
+      known.from_slice.range-length
+      (bytes-are known.from_slice.result (λ i below. known.from_slice.range-lanes i (omega (below, known.from_slice.range-length))))
+      known.cast.ensures.value
+      known.add_assign.ensures.value
+      known.add_assign-2.ensures.value
+      known.loop-rest.invariant
+
+pub sums-groups-overflow_sub-result {𝓁} : sums-groups-overflow_sub-result-goal {𝓁}
+sums-groups-overflow_sub-result known =
+    omega (known.by_place.ensures.value, known.plain.ensures.value, known.loop-rest.invariant)
+
+pub sums-groups-returns-clause-second {𝓁} : sums-groups-returns-clause-second-goal {𝓁}
+sums-groups-returns-clause-second known =
+    rw (known.by_place.ensures.value, known.plain.ensures.value, known.plain-first.ensures.value)
+      (omega known.loop-rest.invariant)
+
+-- ---- A chunk
+
+pub sums-chunk-overflow_add-first {𝓁} : sums-chunk-overflow_add-first-goal {𝓁}
+sums-chunk-overflow_add-first known =
+    omega (known.requires, known.groups-total.ensures.first,
+      chunk-most known.args.a known.args.bytes.now known.requires.0 known.requires.2
+        (items-are known.args.bytes.now known.ranges.bytes-items))
+
+pub sums-chunk-overflow_add-second-2 {𝓁} : sums-chunk-overflow_add-second-2-goal {𝓁}
+sums-chunk-overflow_add-second-2 known =
+    let fewer : (known.len.result - known.len-2.result) * known.args.a
+        ≤ length known.args.bytes.now * known.args.a
+      = mul-le-mul_right known.args.a (omega known.len.ensures.value) in
+    omega (fewer, known.requires, known.groups-total.ensures.second,
+      chunk-most known.args.a known.args.bytes.now known.requires.0 known.requires.2
+        (items-are known.args.bytes.now known.ranges.bytes-items))
+
+pub sums-chunk-overflow_add-first-2 {𝓁} : sums-chunk-overflow_add-first-2-goal {𝓁}
+sums-chunk-overflow_add-first-2 known =
+    omega (known.requires, known.loop-x.invariant.0, known.ranges-x.x,
+      chunk-most known.args.a known.args.bytes.now known.requires.0 known.requires.2
+        (items-are known.args.bytes.now known.ranges.bytes-items))
+
+pub sums-chunk-overflow_add-second-3 {𝓁} : sums-chunk-overflow_add-second-3-goal {𝓁}
+sums-chunk-overflow_add-second-3 known =
+    omega (known.requires, known.loop-x.invariant.0, known.loop-x.invariant.1, known.ranges-x.x, known.first-2.is,
+      chunk-most known.args.a known.args.bytes.now known.requires.0 known.requires.2
+        (items-are known.args.bytes.now known.ranges.bytes-items))
+
+-- ---- All chunks
+
+pub sums-advance-loop-rest-preserved {𝓁} : sums-advance-loop-rest-preserved-goal {𝓁}
+sums-advance-loop-rest-preserved known =
+    let next : _ = after-chunk known.loop-rest.first known.loop-rest.second known.split_at-part.result.0.now
+          known.split_at-part.result.1.now known.loop-rest.rest.now
+          (rw (known.split_at-part.ensures.front, known.split_at-part.ensures.rest)
+            (take-append-drop known.if-len-lt44416.size known.loop-rest.rest.now)) in
+    rw (known.chunk-next_first.ensures.first, known.chunk-next_first.ensures.second)
+      (omega, omega, next.0 ∙ known.loop-rest.invariant.2, next.1 ∙ known.loop-rest.invariant.3)
+
+pub sums-advance-returns {𝓁} : sums-advance-returns-goal {𝓁}
+sums-advance-returns known =
+    finished (known.args.a % 65521) (known.args.b % 65521) known.loop-rest.first known.loop-rest.second
+      known.args.bytes.now known.loop-rest.rest.now omega omega known.loop-rest.invariant.0
+      known.loop-rest.invariant.1
+      (empty known.loop-rest.rest.now (omega (known.loop-rest-test.is, known.len.ensures.value)))
+      known.loop-rest.invariant.2 known.loop-rest.invariant.3
+
+-- ---- The type
+
+pub impl-Adler32-checksum-returns {𝓁} : impl-Adler32-checksum-returns-goal {𝓁}
+impl-Adler32-checksum-returns known =
+    glued known.fields_of-self.a known.fields_of-self.b known.ranges-fields_of-self.self-a
+        known.ranges-fields_of-self.self-b
+    ∙ sym known.fields_of-self.is
+
+pub impl-Adler32-write_slice-cast-a-3 {𝓁} : impl-Adler32-write_slice-cast-a-3-goal {𝓁}
+impl-Adler32-write_slice-cast-a-3 known =
+    rw known.advance-a.ensures.value
+      (omega (steps-small (known.fields_of-self.a % 65521) (known.fields_of-self.b % 65521)
+        known.args.bytes.now omega omega))
+
+pub impl-Adler32-write_slice-cast-b {𝓁} : impl-Adler32-write_slice-cast-b-goal {𝓁}
+impl-Adler32-write_slice-cast-b known =
+    rw known.advance-a.ensures.value
+      (omega (steps-small (known.fields_of-self.a % 65521) (known.fields_of-self.b % 65521)
+        known.args.bytes.now omega omega))
+
+-- ---- Readers
+
+pub adler32-loop-count-init {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → adler32-loop-count-init-goal {𝓁}
+adler32-loop-count-init g known = ([], no_step, known.new-sum.ensures.value)
+
+pub adler32-loop-count-preserved {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → adler32-loop-count-preserved-goal {𝓁}
+adler32-loop-count-preserved g known =
+    (known.loop-count.invariant.0 ++ known.in_ok-buffered.field-0.now,
+      one_more known.loop-count.invariant.0 known.in_ok-buffered.field-0.now known.loop-count.reader
+        known.loop-count.invariant.1
+        (known.borrow-fill_buf.new,
+          subst (λ it. g.R-BufRead.fill_buf_gives known.loop-count.reader it known.borrow-fill_buf.new)
+            known.in_ok-buffered.is known.fill_buf-buffered.ensures.value,
+          subst (λ it. g.R-BufRead.consume_gives known.borrow-fill_buf.new it known.borrow-consume.new)
+            known.len-count.ensures.value known.consume.ensures.value)
+        refl,
+      known.write_slice.ensures.value
+      ∙ ap (λ it. update it known.in_ok-buffered.field-0.now) known.loop-count.invariant.2
+      ∙ adler32-append known.loop-count.invariant.0 known.in_ok-buffered.field-0.now)

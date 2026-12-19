@@ -1,0 +1,12 @@
+{
+  "name": "adler2-rattle",
+  "version": "0.1.0",
+  "description": "Use adler2-rattle, a proved Adler-32 checksum (RFC 1950, as in zlib) for Rattle: of a slice, of pieces and of a reader.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/adler2-rattle",
+  "repository": "https://github.com/jiayaoqijia/adler2-rattle"
+}

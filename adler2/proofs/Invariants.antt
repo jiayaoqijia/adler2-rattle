@@ -1,0 +1,51 @@
+-- Copyright 2026 The adler2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What each loop keeps, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌
+use Rattle.adler2.crate.given {𝓁} as asked_for
+from Rattle.adler2.specs use Passes, total, update, weighted
+from Rattle.std.contracts use string-String-read-Hidden
+from Rattle.std.specs.System.Io.Streams use Steps
+from Rattle.adler2.crate.proofs.Lanes use Kept
+from native.List use length
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub sums-groups : asked_for.sums-groups-given
+sums-groups = record {
+  loop-rest = λ now. Kept now.bytes.now now.rest.now now.ones now.twos;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub sums-chunk : asked_for.sums-chunk-given
+sums-chunk = record {
+  loop-x = λ now.
+      (now.first + total now.x-iterator ≡ now.args.a + total now.bytes.now)
+      × (now.second + length now.x-iterator * now.first + weighted now.x-iterator
+        ≡ now.args.b + length now.bytes.now * now.args.a + weighted now.bytes.now);
+}
+
+abbrev pub sums-advance : asked_for.sums-advance-given
+sums-advance = record {
+  loop-rest = λ now.
+      (now.first < 65521)
+      × (now.second < 65521)
+      × ((now.first + total now.rest.now) % 65521 ≡ (now.args.a % 65521 + total now.bytes.now) % 65521)
+      × ((now.second + length now.rest.now * now.first + weighted now.rest.now) % 65521
+        ≡ (now.args.b % 65521 + length now.bytes.now * (now.args.a % 65521) + weighted now.bytes.now) % 65521);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+-- The bytes so far, and how they came.
+abbrev pub adler32 : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → (g : _)
+    → asked_for.adler32-given g
+adler32 g = record {
+  loop-count = λ now.
+    (got : List ℕ)
+    × Steps (Passes g.R-BufRead.fill_buf_gives g.R-BufRead.consume_gives) now.args.reader got now.reader
+    × (now.sum ≡ update 1 got);
+}

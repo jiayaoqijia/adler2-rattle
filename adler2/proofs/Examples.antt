@@ -1,0 +1,26 @@
+-- Copyright 2026 The adler2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Known checksums, to check the spec itself. The proof checker computes them.
+
+from Rattle.adler2.specs use adler32, update
+from native.List use replicate
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- "Wikipedia", the example of the article on Adler-32
+pub of_wikipedia : adler32 [ 87, 105, 107, 105, 112, 101, 100, 105, 97 ] ≡ 0x11e60398
+of_wikipedia = refl
+
+-- From the documentation of the Rust crate
+pub of_six : update (update 1 [ 0, 1, 2 ]) [ 3, 4, 5 ] ≡ 0x00290010
+of_six = refl
+
+-- From the tests of the Rust crate
+pub of_a_hundred_zeros : adler32 (replicate 100 0) ≡ 0x00640001
+unfolding replicate
+of_a_hundred_zeros = refl
+
+pub of_high_bytes : adler32 (replicate 1024 255) ≡ 0x79a6fc2e
+unfolding replicate
+of_high_bytes = refl

@@ -1,0 +1,14 @@
+# Writes cases for the vector test, with the checksums that the Rust crate gives.
+[package]
+name = "oracle"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+adler2 = "=2.0.1"
+
+[profile.release]
+debug-assertions = true
+overflow-checks = true

@@ -1,0 +1,73 @@
+-- Copyright 2026 The adler2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Adler-32, as RFC 1950 defines it in section 2.2 and computes it in the sample code of section 9.
+
+pub mod Lemmas
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌
+pub from Rattle.core.specs.Traits.Hash use its_word
+from Rattle.core.specs.Traits.Hash use State
+from Rattle.std.specs.System.Io.Streams use Answer, Consuming, Giving, Moving, Steps
+from RattleGenerated.Prelude use Err, Ok
+from RattleOwnership.References use RefValue
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- `s1` is the sum of all bytes, and `s2` the sum of all values that `s1` takes. Both are modulo 65521,
+-- the largest prime below 65536.
+abbrev pub steps : (s1 s2 : ℕ) → List ℕ → ℕ × ℕ
+steps s1 s2 [] = (s1, s2)
+steps s1 s2 (byte ∷ rest) = steps ((s1 + byte) % 65521) ((s2 + (s1 + byte) % 65521) % 65521) rest
+
+-- The checksum is `s2 * 65536 + s1`.
+abbrev pub packed : ℕ × ℕ → ℕ
+packed sums = sums.1 * 65536 + sums.0
+
+-- A checksum after more bytes. No checksum has a half of 65521 or more, but a caller can give such a
+-- number, so the halves are first taken modulo 65521.
+abbrev pub update : (sum : ℕ) → List ℕ → ℕ
+update sum bytes = packed (steps (sum % 65536 % 65521) (sum / 65536 % 65521) bytes)
+
+-- `s1` starts at 1, and `s2` at 0.
+abbrev pub adler32 : List ℕ → ℕ
+adler32 bytes = update 1 bytes
+
+-- As a hasher, all that it holds is the checksum.
+abbrev pub hashing : (sum : ℕ) → State
+hashing sum = record { word = sum; step = λ bytes word. update word bytes }
+
+-- ---- Readers
+
+mod _ {S : Type 0} (fills : Giving S (RefValue (List ℕ))) (consumes : Consuming S) where
+  -- The reader showed these bytes, and then they were marked as read.
+  abbrev pub Passes : Moving S
+  Passes before got after =
+      (middle : S) × fills before (Ok (record { now = got })) middle × consumes middle (length got) after
+
+  -- The bytes came in some number of steps, up to the first that showed none. An error is the reader's own.
+  abbrev pub Checks : (before : S) → Answer ℕ → Type 0
+  Checks before (Ok sum) =
+      (got : List ℕ) × (middle : S) × (after : S) × Steps Passes before got middle
+      × fills middle (Ok (record { now = [] })) after
+      × (sum ≡ adler32 got)
+  Checks before (Err error) =
+      (got : List ℕ) × (middle : S) × (after : S) × Steps Passes before got middle
+      × fills middle (Err error) after
+
+-- ---- For the contracts of functions that aren't public
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+-- Each number counts as often as there are numbers from it to the end.
+abbrev pub weighted : List ℕ → ℕ
+weighted [] = 0
+weighted (x ∷ rest) = (length rest + 1) * x + weighted rest
+
+-- Each number counts as often as its place says.
+abbrev pub placed : (place : ℕ) → List ℕ → ℕ
+placed _ [] = 0
+placed place (x ∷ rest) = place * x + placed (place + 1) rest

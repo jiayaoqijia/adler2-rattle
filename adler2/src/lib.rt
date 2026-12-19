@@ -1,0 +1,112 @@
+// Copyright 2026 The adler2-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The Adler-32 checksum of RFC 1950, with the interface of the Rust crate `adler2`.
+//!
+//! `specs/Lib.antt` has the checksum as the sample code of the RFC computes it, a byte at a time. The
+//! contracts say that each function here gives that number.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod sums;
+
+use std::hash::Hasher;
+use std::io::{self, BufRead};
+use std::marker::Model;
+
+/// A checksum that can take more bytes. A contract sees it as the number that `checksum` gives.
+#[derive(Clone, Copy, Debug)]
+pub struct Adler32 {
+    a: u16,
+    b: u16,
+}
+
+impl Model for Adler32 {
+    ghost Value = { ℕ };
+    ghost Adler32 = { λ a b. b * 65536 + a };
+}
+
+impl Adler32 {
+    /// The checksum of no bytes.
+    #[inline]
+    pub fn new() -> Adler32
+        ensures { result ≡ 1 }
+    {
+        Adler32 { a: 1, b: 0 }
+    }
+
+    /// Goes on from a checksum that was computed before.
+    #[inline]
+    pub fn from_checksum(sum: u32) -> Adler32
+        ensures { result ≡ sum }
+    {
+        Adler32 { a: (sum % 65536) as u16, b: (sum >> 16) as u16 }
+    }
+
+    #[inline]
+    pub fn checksum(&self) -> u32
+        ensures { result ≡ self.now }
+    {
+        ((self.b as u32) << 16) | self.a as u32
+    }
+
+    pub fn write_slice(&mut self, bytes: &[u8])
+        ensures { self.new ≡ specs.update self.old bytes.now }
+    {
+        let (a, b) = sums::advance(self.a as u32, self.b as u32, bytes);
+        self.a = a as u16;
+        self.b = b as u16;
+    }
+}
+
+impl Default for Adler32 {
+    ghost is_default = { λ it. it ≡ 1 };
+
+    #[inline]
+    fn default() -> Adler32 {
+        Adler32::new()
+    }
+}
+
+/// What is hashed is written as bytes, so the hash is the checksum of those.
+impl Hasher for Adler32 {
+    ghost state = { specs.hashing };
+    ghost digest = { specs.its_word };
+
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.checksum() as u64
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        self.write_slice(bytes);
+    }
+}
+
+/// The Adler-32 checksum of these bytes.
+pub fn adler32_slice(bytes: &[u8]) -> u32
+    ensures { result ≡ specs.adler32 bytes.now }
+{
+    let mut sum = Adler32::new();
+    sum.write_slice(bytes);
+    sum.checksum()
+}
+
+/// The Adler-32 checksum of all bytes that the reader has left. It stops at the first error, even if that is
+/// an interruption.
+#[partial]
+pub fn adler32<R: BufRead + Drop>(mut reader: R) -> io::Result<u32>
+    ensures { specs.Checks R-BufRead.fill_buf_gives R-BufRead.consume_gives reader result }
+{
+    let mut sum = Adler32::new();
+    loop {
+        let buffered = reader.fill_buf()?;
+        let count = buffered.len();
+        if count == 0 {
+            return Ok(sum.checksum());
+        }
+        sum.write_slice(buffered);
+        reader.consume(count);
+    }
+}

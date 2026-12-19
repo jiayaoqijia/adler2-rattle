@@ -1,0 +1,92 @@
+-- Copyright 2026 The adler2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Laws of the checksum, for proofs about programs that use it.
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌
+from Rattle.adler2.specs use adler32, packed, steps, total, update, weighted
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lists one after the other
+
+pub total-append : (xs ys : List ℕ) → total (xs ++ ys) ≡ total xs + total ys
+total-append [] ys = omega
+total-append (x ∷ xs) ys = omega (total-append xs ys)
+
+pub length_both : (xs ys : List ℕ) → length (xs ++ ys) ≡ length xs + length ys
+length_both [] ys = omega
+length_both (x ∷ xs) ys = omega (length_both xs ys)
+
+pub weighted-append : (xs ys : List ℕ)
+    → weighted (xs ++ ys) ≡ weighted xs + length ys * total xs + weighted ys
+weighted-append [] ys = omega
+weighted-append (x ∷ xs) ys =
+    ap (λ n. (n + 1) * x + weighted (xs ++ ys)) (length_both xs ys) ∙ omega (weighted-append xs ys)
+
+-- ---- The closed form of the RFC's steps
+
+pub reduced : (n a : ℕ) → n * a ≡ 65521 * (n * (a / 65521)) + n * (a % 65521)
+reduced n a = let whole : a ≡ 65521 * (a / 65521) + a % 65521 = omega in ap (λ it. n * it) whole ∙ omega
+
+pub steps-is : (s1 s2 : ℕ) (xs : List ℕ)
+    → s1 < 65521
+    → s2 < 65521
+    → steps s1 s2 xs ≡ ((s1 + total xs) % 65521, (s2 + length xs * s1 + weighted xs) % 65521)
+steps-is s1 s2 [] small1 small2 =
+    λ j. (first j, second j)
+  where
+    first : s1 ≡ (s1 + 0) % 65521
+    first = omega small1
+    second : s2 ≡ (s2 + 0 * s1 + 0) % 65521
+    second = omega small2
+steps-is s1 s2 (x ∷ xs) small1 small2 =
+    steps-is ((s1 + x) % 65521) ((s2 + (s1 + x) % 65521) % 65521) xs omega omega
+    ∙ λ j. (first j, second j)
+  where
+    first : ((s1 + x) % 65521 + total xs) % 65521 ≡ (s1 + (x + total xs)) % 65521
+    first = omega
+    second :
+        ((s2 + (s1 + x) % 65521) % 65521 + length xs * ((s1 + x) % 65521) + weighted xs) % 65521
+        ≡ (s2 + suc (length xs) * s1 + ((length xs + 1) * x + weighted xs)) % 65521
+    second = omega (reduced (length xs) (s1 + x))
+
+pub steps-small : (s1 s2 : ℕ) (xs : List ℕ)
+    → s1 < 65521
+    → s2 < 65521
+    → ((steps s1 s2 xs).0 < 65521) × ((steps s1 s2 xs).1 < 65521)
+steps-small s1 s2 xs small1 small2 =
+    rw (steps-is s1 s2 xs small1 small2) (omega, omega)
+
+-- ---- Piece after piece
+
+pub steps-append : (s1 s2 : ℕ) (xs ys : List ℕ)
+    → steps s1 s2 (xs ++ ys) ≡ steps (steps s1 s2 xs).0 (steps s1 s2 xs).1 ys
+steps-append _ _ [] _ = refl
+steps-append s1 s2 (x ∷ xs) ys = steps-append ((s1 + x) % 65521) ((s2 + (s1 + x) % 65521) % 65521) xs ys
+
+halved : (s1 s2 : ℕ) → s1 < 65521 → s2 < 65521
+    → (packed (s1, s2) % 65536 % 65521 ≡ s1) × (packed (s1, s2) / 65536 % 65521 ≡ s2)
+halved s1 s2 small1 small2 = (omega, omega)
+
+-- The checksum of a text in two pieces goes on from the checksum of the first.
+pub update-append : (sum : ℕ) (xs ys : List ℕ) → update (update sum xs) ys ≡ update sum (xs ++ ys)
+update-append sum xs ys =
+    ap packed ((λ j. steps (parts.0 j) (parts.1 j) ys) ∙ sym (steps-append s1 s2 xs ys))
+  where
+    s1 : ℕ
+    s1 = sum % 65536 % 65521
+    s2 : ℕ
+    s2 = sum / 65536 % 65521
+    small : ((steps s1 s2 xs).0 < 65521) × ((steps s1 s2 xs).1 < 65521)
+    small = steps-small s1 s2 xs omega omega
+    parts : (update sum xs % 65536 % 65521 ≡ (steps s1 s2 xs).0)
+        × (update sum xs / 65536 % 65521 ≡ (steps s1 s2 xs).1)
+    parts = halved (steps s1 s2 xs).0 (steps s1 s2 xs).1 small.0 small.1
+
+pub adler32-append : (xs ys : List ℕ) → update (adler32 xs) ys ≡ adler32 (xs ++ ys)
+adler32-append xs ys = update-append 1 xs ys
+
+pub adler32-nil : adler32 [] ≡ 1
+adler32-nil = refl

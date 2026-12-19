@@ -1,0 +1,93 @@
+// Copyright 2026 The adler2-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The two sums, eight bytes at a time.
+//!
+//! The RFC takes a remainder after each byte. Here it is taken after a chunk, which is as long as it can be
+//! without an overflow in some lane.
+
+use core::simd::prelude::*;
+
+/// 5,552 groups of 8 bytes. After 5,803 groups a lane could overflow.
+const CHUNK: usize = 44416;
+
+/// The sum of the bytes, and the sum in which each counts as often as there are bytes from it to the end.
+/// They are for the groups alone, and come with the bytes that are left after those.
+fn groups(bytes: &[u8]) -> (u64, u64, &[u8])
+    requires { length bytes.now ≤ 44416 }
+    ensures short { length result.2.now < 8 × (length result.2.now ≤ length bytes.now) }
+    ensures first { specs.total bytes.now ≡ result.0 + specs.total result.2.now }
+    ensures second {
+        specs.weighted bytes.now
+        ≡ result.1 + length result.2.now * result.0 + specs.weighted result.2.now
+    }
+{
+    let mut ones = u32x8::splat(0);
+    let mut twos = u32x8::splat(0);
+    let mut rest = bytes;
+    while rest.len() >= 8 {
+        let (group, others) = rest.split_at(8);
+        ones += u8x8::from_slice(group).cast::<u32>();
+        twos += ones;
+        rest = others;
+    }
+    let first = plain(ones);
+    (first, 8 * plain(twos) - by_place(ones), rest)
+}
+
+/// The sum of the lanes.
+fn plain(lanes: u32x8) -> u64
+    ensures { result ≡ specs.total lanes }
+{
+    let [a, b, c, d, e, f, g, h] = lanes.to_array();
+    a as u64 + b as u64 + c as u64 + d as u64 + e as u64 + f as u64 + g as u64 + h as u64
+}
+
+/// The sum of the lanes, each times its number.
+fn by_place(lanes: u32x8) -> u64
+    ensures { result ≡ specs.placed 0 lanes }
+{
+    let [_, b, c, d, e, f, g, h] = lanes.to_array();
+    b as u64
+        + 2 * c as u64
+        + 3 * d as u64
+        + 4 * e as u64
+        + 5 * f as u64
+        + 6 * g as u64
+        + 7 * h as u64
+}
+
+/// Both sums after a chunk.
+fn chunk(a: u32, b: u32, bytes: &[u8]) -> (u32, u32)
+    requires { a < 65536 × b < 65536 × (length bytes.now ≤ 44416) }
+    ensures first { result.0 ≡ (a + specs.total bytes.now) % 65521 }
+    ensures second { result.1 ≡ (b + length bytes.now * a + specs.weighted bytes.now) % 65521 }
+{
+    let (total, weighted, rest) = groups(bytes);
+    let mut first = a as u64 + total;
+    let mut second = b as u64 + (bytes.len() - rest.len()) as u64 * a as u64 + weighted;
+    for &x in rest {
+        first += x as u64;
+        second += first;
+    }
+    ((first % 65521) as u32, (second % 65521) as u32)
+}
+
+/// Both sums after any number of bytes.
+pub(crate) fn advance(a: u32, b: u32, bytes: &[u8]) -> (u32, u32)
+    requires { a < 65536 × b < 65536 }
+    ensures { result ≡ specs.steps (a % 65521) (b % 65521) bytes.now }
+{
+    let mut first = a % 65521;
+    let mut second = b % 65521;
+    let mut rest = bytes;
+    while rest.len() > 0 {
+        let size = if rest.len() < CHUNK { rest.len() } else { CHUNK };
+        let (part, others) = rest.split_at(size);
+        let (next_first, next_second) = chunk(first, second, part);
+        first = next_first;
+        second = next_second;
+        rest = others;
+    }
+    (first, second)
+}
