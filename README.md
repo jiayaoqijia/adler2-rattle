@@ -334,8 +334,8 @@ Rattle program always needs a processor with AVX2, and Rust's default is any x86
 
 These are the best of seven runs on a shared cloud machine (Intel Xeon at 2.2 GHz), so small differences mean little.
 For 1 MiB it's 12.7 GB/s here, and 8.3 in Rust with AVX2. Rattle's own function gives 16.5 on the same machine without
-its AVX-512 version, and is about 1.3 times as fast as this one from 1 KiB on. `bazel run //bench` and `cargo run --release` in `bench/rust`
-time the same source. For AVX2 in Rust, set `RUSTFLAGS="-C target-feature=+avx2"`.
+its AVX-512 version, and is about 1.3 times as fast as this one from 1 KiB on. `bazel run //bench` and
+`cargo run --release` in `bench/rust` time the same source. For AVX2 in Rust, set `RUSTFLAGS="-C target-feature=+avx2"`.
 
 ## FAQ
 
